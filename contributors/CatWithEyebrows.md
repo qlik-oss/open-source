@@ -7,5 +7,5 @@ I furthermore declare that I am authorized and able to make this agreement.
 
 Signed,
 
-[YOUR LEGAL NAME]
+Julio Cezar da Silva Mendo
 https://github.com/CatWithEyebrows
