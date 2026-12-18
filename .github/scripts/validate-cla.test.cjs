@@ -159,7 +159,6 @@ test('rejects oversized files without fetching the blob', async () => {
 
 test('fails closed when snapshot data is inconsistent or incomplete', async () => {
   const cases = [
-    { entry: { sha: 'f'.repeat(40) } },
     { blob: { encoding: 'utf-8' } },
     { blob: { content: Buffer.from('tampered').toString('base64') } }
   ];
@@ -167,12 +166,44 @@ test('fails closed when snapshot data is inconsistent or incomplete', async () =
     await assert.rejects(check(options));
   }
 
-  const truncated = fakeGithub();
-  truncated.rest.git.getTree = async () => ({ data: { truncated: true, tree: [] } });
-  await assert.rejects(validateCla({ github: truncated, context: context(), claBytes: CLA_BYTES }));
-
   const capped = fakeGithub({ files: Array.from({ length: 300 }, () => ({})) });
   await assert.rejects(validateCla({ github: capped, context: context(), claBytes: CLA_BYTES }));
+});
+
+test('rejects a changed-file SHA that does not match the tree before fetching the blob', async () => {
+  const github = fakeGithub({ entry: { sha: 'f'.repeat(40) } });
+  await assert.rejects(
+    validateCla({ github, context: context(), claBytes: CLA_BYTES }),
+    /Changed-file SHA does not match the head commit tree/
+  );
+  assert.ok(!github.calls.includes('blob'));
+});
+
+test('rejects a truncated tree even when it contains the expected entries', async () => {
+  const github = fakeGithub();
+  const getTree = github.rest.git.getTree;
+  github.rest.git.getTree = async args => {
+    const response = await getTree(args);
+    response.data.truncated = true;
+    return response;
+  };
+  await assert.rejects(
+    validateCla({ github, context: context(), claBytes: CLA_BYTES }),
+    /Tree listing was incomplete or malformed/
+  );
+});
+
+test('rejects invalid event snapshot SHAs before making API calls', async () => {
+  for (const field of ['base', 'head']) {
+    const github = fakeGithub();
+    const event = context();
+    event.payload.pull_request[field].sha = 'invalid';
+    await assert.rejects(
+      validateCla({ github, context: event, claBytes: CLA_BYTES }),
+      /Event payload did not include valid base and head SHAs/
+    );
+    assert.deepEqual(github.calls, []);
+  }
 });
 
 test('rejects bot or malformed author logins', async () => {
@@ -196,6 +227,27 @@ test('rejects a signature URL for a different user', async () => {
   const result = await check({ content: signature({ author: 'someone-else' }) });
   assert.equal(result.ok, false);
   assert.match(result.errors[0], /https:\/\/github\.com\/example-user/);
+});
+
+test('rejects missing agreement, declaration and signature lines', async () => {
+  const cases = [
+    ['By introducing this file I hereby agree to the terms of the Qlik R&D Contributors License', /agreement text is missing/],
+    ['I furthermore declare that I am authorized and able to make this agreement.', /declaration line is missing/],
+    ['Signed,', /"Signed," line is missing/]
+  ];
+  for (const [line, expectedError] of cases) {
+    const result = await check({ content: signature().replace(line, '') });
+    assert.equal(result.ok, false);
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0], expectedError);
+  }
+});
+
+test('rejects invalid UTF-8 bytes', async () => {
+  const content = Buffer.concat([Buffer.from(signature()), Buffer.from([0xff])]);
+  const result = await check({ content });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.errors, ['The signature file must be valid UTF-8 text.']);
 });
 
 function fakeCore() {
