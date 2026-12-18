@@ -1,0 +1,29 @@
+name: Test CLA validator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/scripts/validate-cla.cjs"
+      - ".github/scripts/validate-cla.test.cjs"
+      - ".github/workflows/test-cla-validator.yml"
+      - "cla-v1.0.md"
+  push:
+    branches: [main]
+    paths:
+      - ".github/scripts/validate-cla.cjs"
+      - ".github/scripts/validate-cla.test.cjs"
+      - ".github/workflows/test-cla-validator.yml"
+      - "cla-v1.0.md"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: node --test .github/scripts/validate-cla.test.cjs
